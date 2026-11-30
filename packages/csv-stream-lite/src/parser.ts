@@ -984,8 +984,11 @@ export class Csv<T extends object, I = unknown> extends CsvEntity<
         // Headers are resolved once per Csv instance: streamObjectsAsync()
         // restarts this generator after every buffer refill, and must not
         // read another header row (or reset the row index) each time.
-        if (this.resolvedHeaders === undefined) {
-            let headers: string[] = this.headers ?? []
+        let headers = this.resolvedHeaders
+        let rowIndex = this.nextRowIndex
+
+        if (headers === undefined) {
+            headers = this.headers ?? []
 
             if (this.readHeaders) {
                 const headerRow = stream.next()
@@ -999,16 +1002,15 @@ export class Csv<T extends object, I = unknown> extends CsvEntity<
                 }
             }
 
-            this.resolvedHeaders = headers
-            this.nextRowIndex = this.readHeaders ? 2 : 1
+            rowIndex = this.readHeaders ? 2 : 1
         }
-
-        const headers = this.resolvedHeaders
 
         while (true) {
             const currentRow = stream.next()
 
             if (currentRow.done) {
+                this.resolvedHeaders = headers
+                this.nextRowIndex = rowIndex
                 return // No more data
             }
 
@@ -1017,10 +1019,18 @@ export class Csv<T extends object, I = unknown> extends CsvEntity<
                 shape: this.shape,
                 includeExtraCells: this.includeExtraCells,
                 strictColumns: this.strictColumns,
-                rowIndex: this.nextRowIndex,
+                rowIndex: rowIndex,
                 transform: this.transform,
             })
-            this.nextRowIndex++
+            rowIndex++
+
+            // Only record progress once the row has been read. If it needs
+            // more input, streamObjectsAsync() rewinds the buffer to where
+            // this step started (before the header row on the first step),
+            // so recording it earlier would make the retry read the header
+            // row as data.
+            this.resolvedHeaders = headers
+            this.nextRowIndex = rowIndex
 
             yield obj
         }
