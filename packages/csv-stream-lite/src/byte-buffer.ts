@@ -121,8 +121,16 @@ export class ByteBuffer {
         const iterator = (this.asyncIterator ??=
             this.asyncIterable[Symbol.asyncIterator]())
 
+        // Everything from bufferIndex on is parsed again after this read: when
+        // a row or cell is retried, that is all of it so far. Reading at least
+        // that many new bytes grows the buffer geometrically, so a large cell
+        // is re-parsed O(log n) times instead of once per chunk.
         let processed = false
-        while (this.length < this.maxBufferSize || !processed) {
+        const pending = this.length - this.bufferIndex
+        const target = this.allowBufferToBeExceeded
+            ? Math.max(this.maxBufferSize, this.length + pending)
+            : this.maxBufferSize
+        while (this.length < target || !processed) {
             processed = true
             const next = await iterator.next()
 
@@ -272,11 +280,18 @@ export class ByteBuffer {
     /**
      * Override to customize when to compact the buffer
      * By default, compacts when more than maxBufferSize bytes have been consumed
+     * and the consumed part is at least half the buffer
      *
      * @returns boolean indicating whether to compact the buffer
      */
     canCompact(): boolean {
-        return this.bufferIndex > this.maxBufferSize
+        // Compacting copies everything not yet consumed, so only do it once
+        // the consumed part is at least as large: otherwise a large buffered
+        // input is copied again every maxBufferSize bytes (quadratic).
+        return (
+            this.bufferIndex > this.maxBufferSize &&
+            this.bufferIndex * 2 >= this.buffer.length
+        )
     }
 
     /**
