@@ -17,10 +17,12 @@
 - [NoMoreTokensError](classes/NoMoreTokensError.md)
 - [TooFewColumnsError](classes/TooFewColumnsError.md)
 - [TooManyColumnsError](classes/TooManyColumnsError.md)
+- [UnterminatedQuotedFieldError](classes/UnterminatedQuotedFieldError.md)
 
 ## Interfaces
 
 - [CsvEntityOptions](interfaces/CsvEntityOptions.md)
+- [CsvOptions](interfaces/CsvOptions.md)
 - [CsvRowObjectOptions](interfaces/CsvRowObjectOptions.md)
 - [CsvStringifyOptions](interfaces/CsvStringifyOptions.md)
 

@@ -12,6 +12,10 @@ Error thrown when the end of file has been reached and no more items are availab
 
 - [`CsvStreamLiteError`](CsvStreamLiteError.md)
 
+## Extended by
+
+- [`UnterminatedQuotedFieldError`](UnterminatedQuotedFieldError.md)
+
 ## Constructors
 
 ### Constructor

@@ -6,22 +6,8 @@
 
 # Class: Csv\<T, I\>
 
-Main CSV parser class for parsing complete CSV documents.
-Supports reading headers, streaming rows, and converting rows to objects.
-
-## Type Param
-
-The output type after optional transformation (defaults to T)
-
-## Example
-
-```typescript
-// Parse CSV with headers
-const csv = new Csv(fileStream)
-for await (const row of csv.streamObjectsAsync()) {
-    console.log(row)
-}
-```
+Abstract base class for CSV entities that supports both synchronous and asynchronous parsing.
+Provides common functionality for reading and streaming CSV data.
 
 ## Extends
 
@@ -33,11 +19,13 @@ for await (const row of csv.streamObjectsAsync()) {
 
 `T` _extends_ `object`
 
-The object type for each row when reading as objects
+The type returned by read operations
 
 ### I
 
 `I` = `unknown`
+
+The type yielded by stream operations (defaults to T)
 
 ## Constructors
 
@@ -57,7 +45,7 @@ Optional byte stream or buffer containing CSV data
 
 ##### options?
 
-[`CsvEntityOptions`](../interfaces/CsvEntityOptions.md) & `object`
+[`CsvOptions`](../interfaces/CsvOptions.md)\<`T`, `I`\>
 
 Configuration options for CSV parsing
 
@@ -489,6 +477,213 @@ An async generator that yields parsed objects of type O
 ```typescript
 const csv = new Csv(fileStream)
 for await (const row of csv.streamObjectsAsync()) {
+    console.log(row)
+}
+```
+
+---
+
+### parse()
+
+> `static` **parse**\<`T`, `I`\>(`asyncIterable?`, `options?`): `T`[]
+
+Static helper to parse a complete CSV string (or byte stream) into an
+array of typed objects in one call.
+
+#### Type Parameters
+
+##### T
+
+`T` _extends_ `object`
+
+The object type for each row
+
+##### I
+
+`I` = `unknown`
+
+The intermediate row type before transformation
+
+#### Parameters
+
+##### asyncIterable?
+
+The CSV data to parse
+
+`ByteBuffer` | [`ByteStream`](../type-aliases/ByteStream.md)\<`T`\>
+
+##### options?
+
+[`CsvOptions`](../interfaces/CsvOptions.md)\<`T`, `I`\>
+
+Configuration options for CSV parsing
+
+#### Returns
+
+`T`[]
+
+An array of parsed objects of type T
+
+#### Example
+
+```typescript
+const rows = Csv.parse<{ name: string; age: number }>(csvString, {
+    shape: { name: String, age: Number },
+})
+```
+
+---
+
+### parseAsync()
+
+> `static` **parseAsync**\<`T`, `I`\>(`asyncIterable?`, `options?`): `Promise`\<`T`[]\>
+
+Async counterpart to [Csv.parse](#parse-2). Parses a complete CSV string
+(or byte stream) into an array of typed objects, awaiting data as it
+arrives.
+
+#### Type Parameters
+
+##### T
+
+`T` _extends_ `object`
+
+The object type for each row
+
+##### I
+
+`I` = `unknown`
+
+The intermediate row type before transformation
+
+#### Parameters
+
+##### asyncIterable?
+
+The CSV data to parse
+
+`ByteBuffer` | [`ByteStream`](../type-aliases/ByteStream.md)\<`T`\>
+
+##### options?
+
+[`CsvOptions`](../interfaces/CsvOptions.md)\<`T`, `I`\>
+
+Configuration options for CSV parsing
+
+#### Returns
+
+`Promise`\<`T`[]\>
+
+A promise that resolves to an array of parsed objects of type T
+
+#### Example
+
+```typescript
+const rows = await Csv.parseAsync<{ name: string; age: number }>(fileStream, {
+    shape: { name: String, age: Number },
+})
+```
+
+---
+
+### stream()
+
+> `static` **stream**\<`T`, `I`\>(`asyncIterable?`, `options?`): `Csv`\<`T`, `I`\>
+
+Static helper to create a Csv instance for streaming usage.
+Equivalent to calling `new Csv(...)` directly.
+
+#### Type Parameters
+
+##### T
+
+`T` _extends_ `object`
+
+The object type for each row when reading as objects
+
+##### I
+
+`I` = `unknown`
+
+The intermediate row type before transformation
+
+#### Parameters
+
+##### asyncIterable?
+
+Optional byte stream or buffer containing CSV data
+
+`ByteBuffer` | [`ByteStream`](../type-aliases/ByteStream.md)\<`T`\>
+
+##### options?
+
+[`CsvOptions`](../interfaces/CsvOptions.md)\<`T`, `I`\>
+
+Configuration options for CSV parsing
+
+#### Returns
+
+`Csv`\<`T`, `I`\>
+
+A new Csv instance
+
+#### Example
+
+```typescript
+for await (const row of Csv.stream(fileStream).streamObjectsAsync()) {
+    console.log(row)
+}
+```
+
+---
+
+### streamAsync()
+
+> `static` **streamAsync**\<`T`, `I`\>(`asyncIterable?`, `options?`): `Csv`\<`T`, `I`\>
+
+Async counterpart to [Csv.stream](#stream-2). Provided for API symmetry with
+[Csv.parseAsync](#parseasync-2); since constructing a Csv instance is
+synchronous, this simply returns the new instance directly (not wrapped
+in a Promise) so it can be used the same way as [Csv.stream](#stream-2).
+
+#### Type Parameters
+
+##### T
+
+`T` _extends_ `object`
+
+The object type for each row when reading as objects
+
+##### I
+
+`I` = `unknown`
+
+The intermediate row type before transformation
+
+#### Parameters
+
+##### asyncIterable?
+
+Optional byte stream or buffer containing CSV data
+
+`ByteBuffer` | [`ByteStream`](../type-aliases/ByteStream.md)\<`T`\>
+
+##### options?
+
+[`CsvOptions`](../interfaces/CsvOptions.md)\<`T`, `I`\>
+
+Configuration options for CSV parsing
+
+#### Returns
+
+`Csv`\<`T`, `I`\>
+
+A new Csv instance
+
+#### Example
+
+```typescript
+for await (const row of Csv.streamAsync(fileStream).streamObjectsAsync()) {
     console.log(row)
 }
 ```

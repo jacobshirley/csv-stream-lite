@@ -45,6 +45,14 @@ Configuration options for parsing
 
 ## Properties
 
+### allowEmptyAtEof
+
+> **allowEmptyAtEof**: `boolean` = `false`
+
+Whether this cell is allowed to be empty at end of input (it follows a separator)
+
+---
+
 ### byteBuffer
 
 > **byteBuffer**: `ByteBuffer`
@@ -114,6 +122,14 @@ Configuration options for parsing
 #### Inherited from
 
 [`CsvEntity`](CsvEntity.md).[`separator`](CsvEntity.md#separator)
+
+---
+
+### separatorConsumed
+
+> **separatorConsumed**: `boolean` = `false`
+
+Whether a field separator was consumed after this cell (so another cell follows in the row)
 
 ---
 
