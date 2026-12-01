@@ -49,3 +49,23 @@ describe('ByteBuffer re-iterable inputs (#46)', () => {
         expect(rows[11999]).toEqual({ id: '11999', name: 'n11999' })
     })
 })
+
+describe('ByteBuffer offset', () => {
+    it('counts consumed items and moves back when a read is rewound', () => {
+        const buffer = new ByteBuffer()
+        buffer.feed(new Uint8Array([1, 2, 3]))
+        buffer.next()
+        expect(buffer.offset).toBe(1)
+
+        const result = buffer.resetOnFail(() => {
+            buffer.next()
+            buffer.next()
+            return buffer.next() // needs more input
+        })
+        expect(result).toBeUndefined()
+        expect(buffer.offset).toBe(1)
+
+        buffer.next()
+        expect(buffer.offset).toBe(2)
+    })
+})

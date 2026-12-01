@@ -207,6 +207,14 @@ export class ByteBuffer {
     }
 
     /**
+     * Number of items consumed since the start of the input. Rewinding with
+     * {@link resetOnFail} moves it back too.
+     */
+    get offset(): number {
+        return this.inputOffset
+    }
+
+    /**
      * Peeks at an item in the buffer without consuming it.
      *
      * @param ahead - Number of positions to look ahead (default: 0)
@@ -305,6 +313,7 @@ export class ByteBuffer {
      */
     resetOnFail<T>(tryFn: () => T, onFail?: (e: Error) => void): T | undefined {
         const bufferIndex = this.bufferIndex
+        const inputOffset = this.inputOffset
         try {
             const result = tryFn()
             if (this.canCompact()) {
@@ -314,6 +323,7 @@ export class ByteBuffer {
         } catch (e) {
             if (e instanceof NoMoreTokensError) {
                 this.bufferIndex = bufferIndex
+                this.inputOffset = inputOffset
                 onFail?.(e)
             } else {
                 throw e
