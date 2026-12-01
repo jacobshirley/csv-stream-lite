@@ -30,7 +30,8 @@ The object type with headers as keys
 
 > **headers**: `string`[]
 
-Headers for the CSV row
+Headers for the CSV row. If a name appears more than once, the last
+matching column wins (earlier columns with the same name are overwritten).
 
 ---
 

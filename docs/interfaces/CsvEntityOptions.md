@@ -8,13 +8,17 @@
 
 Options for configuring CSV entity parsing.
 
+## Extended by
+
+- [`CsvOptions`](CsvOptions.md)
+
 ## Properties
 
 ### escapeChar?
 
 > `optional` **escapeChar**: `string`
 
-Character used to escape special characters. Defaults to '"'
+Character used to escape special characters. Must be a single ASCII character. Defaults to '"'
 
 ---
 
@@ -22,7 +26,7 @@ Character used to escape special characters. Defaults to '"'
 
 > `optional` **newline**: `string`
 
-String used to denote new lines. Defaults to auto-detected '\r', '\n', or '\r\n'
+String used to denote new lines. Must be ASCII. Defaults to auto-detected '\r', '\n', or '\r\n'
 
 ---
 
@@ -30,7 +34,7 @@ String used to denote new lines. Defaults to auto-detected '\r', '\n', or '\r\n'
 
 > `optional` **quoteChar**: `string`
 
-Character used to quote fields. Defaults to escapeChar value
+Character used to quote fields. Must be a single ASCII character. Defaults to escapeChar value
 
 ---
 
@@ -38,7 +42,7 @@ Character used to quote fields. Defaults to escapeChar value
 
 > `optional` **separator**: `string`
 
-Character used to separate fields. Defaults to ','
+Character used to separate fields. Must be a single ASCII character. Defaults to ','
 
 ---
 

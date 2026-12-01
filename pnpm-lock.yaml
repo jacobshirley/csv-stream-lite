@@ -169,7 +169,7 @@ importers:
   .:
     dependencies:
       csv-stream-lite:
-        specifier: workspace:*
+        specifier: 1.0.5
         version: link:packages/csv-stream-lite
     devDependencies:
       '@commitlint/cli':

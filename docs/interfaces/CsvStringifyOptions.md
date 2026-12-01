@@ -38,7 +38,7 @@ Character to separate fields (default: ',')
 
 > `optional` **escapeChar**: `string`
 
-Character to escape special characters (default: '"')
+Character to escape special characters (default: the quote character)
 
 ---
 
