@@ -7,7 +7,7 @@ import {
 } from './errors.js'
 import { CsvStringify, CsvStringifyOptions } from './stringify.js'
 import { ByteStream, CsvObjectShape, CsvString } from './types.js'
-import { bytesToString } from './utils.js'
+import { byteArrayToString } from './utils.js'
 
 const UTF_8_BOM = [0xef, 0xbb, 0xbf]
 
@@ -495,7 +495,7 @@ export class CsvCell extends CsvEntity<string> {
             if (chunk.length >= this.chunkSize && !this.isContinuationNext()) {
                 // Only cut a piece on a character boundary: decoding the bytes
                 // of a multi-byte UTF-8 character in separate pieces corrupts it.
-                const part = bytesToString(new Uint8Array(chunk))
+                const part = byteArrayToString(chunk)
                 chunk = []
                 hadData = true
                 this.started = true
@@ -529,8 +529,7 @@ export class CsvCell extends CsvEntity<string> {
         this.startedQuoted = false
         this.startedHadData = false
 
-        if (!hadData || chunk.length > 0)
-            yield bytesToString(new Uint8Array(chunk))
+        if (!hadData || chunk.length > 0) yield byteArrayToString(chunk)
     }
 }
 
