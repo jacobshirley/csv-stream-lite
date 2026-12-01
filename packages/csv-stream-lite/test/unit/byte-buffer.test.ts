@@ -69,3 +69,89 @@ describe('ByteBuffer offset', () => {
         expect(buffer.offset).toBe(2)
     })
 })
+
+describe('ByteBuffer storage', () => {
+    const encoder = new TextEncoder()
+    const drainAll = (buffer: ByteBuffer): number[] => {
+        const out: number[] = []
+        while (buffer.peek() !== null) out.push(buffer.next())
+        return out
+    }
+
+    it('reads strings, Uint8Arrays, number arrays and single bytes in order', () => {
+        const buffer = new ByteBuffer()
+        buffer.feed('ab', encoder.encode('cd'), [0x65, 0x66], 0x67)
+        buffer.eof = true
+        expect(String.fromCharCode(...drainAll(buffer))).toBe('abcdefg')
+    })
+
+    it('grows past its initial capacity', () => {
+        const text = 'x'.repeat(5000) + 'é'.repeat(3000)
+        const buffer = new ByteBuffer()
+        for (let i = 0; i < text.length; i += 700)
+            buffer.feed(text.slice(i, i + 700))
+        buffer.eof = true
+        expect(buffer.length).toBe(encoder.encode(text).length)
+        expect(new TextDecoder().decode(new Uint8Array(drainAll(buffer)))).toBe(
+            text,
+        )
+    })
+
+    it('keeps unread bytes when compacting, in place or after a large burst', () => {
+        for (const size of [300, 300_000]) {
+            const bytes = Array.from({ length: size }, (_, i) => i % 256)
+            const buffer = new ByteBuffer()
+            buffer.maxBufferSize = 100
+            buffer.feed(new Uint8Array(bytes))
+            buffer.eof = true
+
+            const consumed = Math.floor(size * 0.6)
+            for (let i = 0; i < consumed; i++) buffer.next()
+            expect(buffer.canCompact()).toBe(true)
+            buffer.compact()
+
+            expect(buffer.bufferIndex).toBe(0)
+            expect(buffer.length).toBe(size - consumed)
+            expect(drainAll(buffer)).toEqual(bytes.slice(consumed))
+        }
+    })
+
+    it('does not compact while locked', () => {
+        const buffer = new ByteBuffer()
+        buffer.feed('abcdef')
+        buffer.next()
+        buffer.next()
+        buffer.locked = true
+        buffer.compact()
+        expect(buffer.bufferIndex).toBe(2)
+        expect(buffer.length).toBe(6)
+    })
+
+    it('fills up to maxBufferSize, then throws, without allowBufferToBeExceeded', () => {
+        for (const input of [
+            'abcdefgh',
+            encoder.encode('abcdefgh'),
+            [97, 98, 99, 100, 101, 102, 103, 104],
+        ]) {
+            const buffer = new ByteBuffer()
+            buffer.maxBufferSize = 5
+            buffer.allowBufferToBeExceeded = false
+            expect(() => buffer.feed(input)).toThrow(
+                'Buffer size exceeded maximum limit',
+            )
+            expect(buffer.length).toBe(5)
+            buffer.eof = true
+            expect(String.fromCharCode(...drainAll(buffer))).toBe('abcde')
+        }
+    })
+
+    it('describes its contents in toString()', () => {
+        const buffer = new ByteBuffer()
+        buffer.feed('abc')
+        buffer.next()
+        const text = buffer.toString()
+        expect(text).toContain('buffer: [97, 98, 99]')
+        expect(text).toContain('as string: abc')
+        expect(text).toContain('as string from bufferIndex: bc')
+    })
+})
