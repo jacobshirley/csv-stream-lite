@@ -558,6 +558,265 @@ export interface CsvRowObjectOptions<T extends object, I = unknown> {
 }
 
 /**
+ * Fills in the columns a row did not have, then applies the transform and
+ * shape. Shared by both ways of reading a row as an object.
+ */
+function finishRowObject<T extends object, I>(
+    obj: any,
+    cellCount: number,
+    options: CsvRowObjectOptions<T, I>,
+): T {
+    const { headers } = options
+    let { shape } = options
+    const strictColumns = options.strictColumns ?? false
+
+    for (let i = cellCount; i < headers.length; i++) {
+        if (strictColumns) {
+            throw new TooFewColumnsError(
+                `Not enough cells${options?.rowIndex ? ` in row ${options.rowIndex}` : ''} to match headers when strictColumns is enabled`,
+            )
+        }
+        setOwnProperty(obj, headers[i], undefined)
+    }
+
+    if (options.transform) {
+        obj = options.transform(obj)
+    }
+
+    if (Array.isArray(shape)) {
+        shape = shape.reduce((acc, header) => {
+            acc[header as keyof T] = String as any
+            return acc
+        }, {} as CsvObjectShape<T>)
+    }
+
+    for (const transform in shape) {
+        const transformer = shape[transform as keyof T]
+        if (obj[transform] !== undefined) {
+            if ((transformer as any) === Boolean) {
+                obj[transform] = String(obj[transform]).toLowerCase() === 'true'
+            } else {
+                obj[transform] = transformer(obj[transform])
+            }
+        }
+    }
+
+    return obj as T
+}
+
+/**
+ * Reads rows straight from the buffer, without a CsvRow or CsvCell (and
+ * their generators) per row and cell. Reads exactly what the entities read:
+ * the same bytes, the same values and the same errors. A read that needs more
+ * input throws NoMoreTokensError, like the entities, so callers retry the
+ * whole row with resetOnFail().
+ */
+class RowReader {
+    private readonly buffer: ByteBuffer
+    private readonly separator: number
+    private readonly escapeChar: number
+    private readonly quoteChar: number
+    /** Bytes of a custom newline, or undefined for \r and \n */
+    private readonly newline?: number[]
+    private readonly trim: boolean
+    /** Bytes of the cell being read, reused across cells */
+    private bytes: number[] = []
+
+    /** Whether the last cell ended with a separator, so another cell follows */
+    separatorConsumed = false
+    /** Whether the last cell ended the row */
+    endOfLineReached = false
+
+    constructor(buffer: ByteBuffer, format: CsvEntity<unknown, unknown>) {
+        this.buffer = buffer
+        this.separator = format.separator.charCodeAt(0)
+        this.escapeChar = format.escapeChar.charCodeAt(0)
+        this.quoteChar = format.quoteChar.charCodeAt(0)
+        this.trim = format.trim
+        if (format.newline !== undefined) {
+            this.newline = Array.from(format.newline, (c) => c.charCodeAt(0))
+        }
+    }
+
+    /** Same as CsvCell.isAtLineEnd() */
+    private isAtLineEnd(): boolean {
+        const newline = this.newline
+        if (newline === undefined) {
+            return isLineEnd(this.buffer.peek())
+        }
+        for (let i = 0; i < newline.length; i++) {
+            if (this.buffer.peek(i) !== newline[i]) {
+                return false
+            }
+        }
+        return true
+    }
+
+    /** Same as CsvCell.consumeLineEnd() */
+    private consumeLineEnd(): void {
+        const newline = this.newline
+        if (newline !== undefined) {
+            for (let i = 0; i < newline.length; i++) {
+                if (this.buffer.peek() !== newline[i]) {
+                    throw new Error(
+                        'Invariant violation: consumeLineEnd called when not at line end',
+                    )
+                }
+                this.buffer.next()
+            }
+            this.endOfLineReached = true
+        } else {
+            while (isLineEnd(this.buffer.peek())) {
+                this.buffer.next()
+                this.endOfLineReached = true
+            }
+        }
+    }
+
+    /**
+     * Reads one cell, like CsvCell.read(). Returns undefined without decoding
+     * when `keep` is false, for cells that are read only to skip them.
+     */
+    readCell(
+        allowEmptyAtEof: boolean,
+        keep: boolean = true,
+    ): string | undefined {
+        const buffer = this.buffer
+        const separator = this.separator
+        const escapeChar = this.escapeChar
+        const quoteChar = this.quoteChar
+        const bytes = this.bytes
+        bytes.length = 0
+        this.separatorConsumed = false
+        this.endOfLineReached = false
+
+        let isQuoted = false
+        const first = buffer.peek()
+        if (first === null && buffer.eof && !allowEmptyAtEof) {
+            throw new Error('No more data to read')
+        }
+        if (first === quoteChar) {
+            isQuoted = true
+            buffer.next() // opening quote
+        }
+
+        let next: number | null
+        while ((next = buffer.peek()) !== null) {
+            if (isQuoted) {
+                if (next === escapeChar && escapeChar === quoteChar) {
+                    if (buffer.peek(1) === escapeChar) {
+                        // Escaped quote
+                        buffer.next()
+                        buffer.next()
+                        bytes.push(escapeChar)
+                    } else {
+                        // Closing quote: carry on unquoted in the same cell
+                        buffer.next()
+                        isQuoted = false
+                    }
+                    continue
+                } else if (next === quoteChar) {
+                    buffer.next()
+                    isQuoted = false
+                    continue
+                } else if (next === escapeChar) {
+                    if (buffer.peek(1) !== null) {
+                        buffer.next() // escape char
+                        bytes.push(buffer.next())
+                        continue
+                    }
+                }
+            } else if (next === separator || this.isAtLineEnd()) {
+                break
+            }
+
+            bytes.push(buffer.next())
+        }
+
+        if (isQuoted) {
+            // The loop only ends in a quoted cell at the end of the input
+            throw new UnterminatedQuotedFieldError(
+                'Unterminated quoted field: end of input reached before the closing quote',
+            )
+        }
+
+        if (buffer.peek() === separator) {
+            buffer.next()
+            this.separatorConsumed = true
+        } else if (this.isAtLineEnd()) {
+            this.consumeLineEnd()
+        }
+
+        if (!keep) {
+            return undefined
+        }
+        const str = byteArrayToString(bytes)
+        return this.trim ? str.trim() : str
+    }
+
+    /** Reads one row as strings, like CsvRow.read() */
+    readRow(): string[] {
+        const cells: string[] = []
+        let pendingCell = false
+        while (pendingCell || this.buffer.peek() !== null) {
+            cells.push(this.readCell(pendingCell)!)
+            pendingCell = this.separatorConsumed
+            if (this.endOfLineReached) {
+                break
+            }
+        }
+        return cells
+    }
+
+    /** Reads one row as an object, like CsvRow.readObject() */
+    readObject<T extends object, I>(options: CsvRowObjectOptions<T, I>): T {
+        const { headers } = options
+        const includeExtraCells = options.includeExtraCells ?? false
+        const strictColumns = options.strictColumns ?? false
+        const obj: any = {}
+
+        let i = 0
+        let pendingCell = false
+        try {
+            while (pendingCell || this.buffer.peek() !== null) {
+                if (!includeExtraCells && i >= headers.length) {
+                    if (strictColumns) {
+                        throw new TooManyColumnsError(
+                            `Extra cells found${options?.rowIndex ? ` in row ${options.rowIndex}` : ''} but strictColumns is enabled`,
+                        )
+                    }
+                    this.readCell(pendingCell, false)
+                } else {
+                    const header =
+                        i >= headers.length
+                            ? `extra_cell_${i - headers.length + 1}`
+                            : headers[i]
+                    setOwnProperty(obj, header, this.readCell(pendingCell))
+                }
+
+                i++
+                pendingCell = this.separatorConsumed
+                if (this.endOfLineReached) {
+                    break
+                }
+            }
+        } catch (e) {
+            if (
+                e instanceof UnterminatedQuotedFieldError &&
+                options.rowIndex !== undefined
+            ) {
+                throw new UnterminatedQuotedFieldError(
+                    `${e.message} (row ${options.rowIndex})`,
+                )
+            }
+            throw e
+        }
+
+        return finishRowObject(obj, i, options)
+    }
+}
+
+/**
  * Represents a single CSV row that can be read as an array of strings or streamed as individual cells.
  * Can also be parsed into an object using a shape definition.
  *
@@ -569,6 +828,9 @@ export class CsvRow<T extends object = object, I = unknown> extends CsvEntity<
     CsvCell
 > {
     protected parse(): string[] {
+        if (!this.started) {
+            return new RowReader(this.byteBuffer, this).readRow()
+        }
         const cells: string[] = []
         for (const cell of this) {
             cells.push(cell.read())
@@ -587,7 +849,11 @@ export class CsvRow<T extends object = object, I = unknown> extends CsvEntity<
     /** True when the previous cell ended with a separator, so another cell must follow */
     private pendingCell: boolean = false
 
+    /** Whether cells have been streamed, so the row must carry on that way */
+    private started: boolean = false
+
     protected *streamImpl(): Generator<CsvCell> {
+        this.started = true
         while (this.pendingCell || this.byteBuffer.peek() !== null) {
             const cell = new CsvCell(this.byteBuffer, this)
             cell.allowEmptyAtEof = this.pendingCell
@@ -614,19 +880,18 @@ export class CsvRow<T extends object = object, I = unknown> extends CsvEntity<
      * @throws {TooFewColumnsError} If strictColumns is true and cells are missing
      */
     readObject(options: CsvRowObjectOptions<T, I>): T {
-        let { shape, headers } = options
-        let obj: any = {}
+        if (!this.started) {
+            const obj = new RowReader(this.byteBuffer, this).readObject(options)
+            this.consumed = true
+            return obj
+        }
+
+        const { headers } = options
+        const obj: any = {}
 
         let i = 0
         const includeExtraCells = options?.includeExtraCells ?? false
         const strictColumns = options?.strictColumns ?? false
-
-        if (Array.isArray(shape)) {
-            shape = shape.reduce((acc, header) => {
-                acc[header as keyof T] = String as any
-                return acc
-            }, {} as CsvObjectShape<T>)
-        }
 
         try {
             for (const cell of this) {
@@ -664,35 +929,9 @@ export class CsvRow<T extends object = object, I = unknown> extends CsvEntity<
             throw e
         }
 
-        for (; i < headers.length; i++) {
-            if (strictColumns) {
-                throw new TooFewColumnsError(
-                    `Not enough cells${options?.rowIndex ? ` in row ${options.rowIndex}` : ''} to match headers when strictColumns is enabled`,
-                )
-            }
-            const header = headers[i]
-            setOwnProperty(obj, header, undefined)
-        }
-
-        if (options.transform) {
-            obj = options.transform(obj)
-        }
-
-        for (const transform in shape) {
-            const transformer = shape[transform as keyof T]
-            if (obj[transform] !== undefined) {
-                if ((transformer as any) === Boolean) {
-                    obj[transform] =
-                        String(obj[transform]).toLowerCase() === 'true'
-                } else {
-                    obj[transform] = transformer(obj[transform])
-                }
-            }
-        }
-
+        const result = finishRowObject(obj, i, options)
         this.consumed = true
-
-        return obj as T
+        return result
     }
 
     /**
@@ -983,7 +1222,10 @@ export class Csv<T extends object, I = unknown> extends CsvEntity<
      * ```
      */
     *streamObjects(): Generator<T> {
-        const stream = this.stream()
+        // Rows are read straight from the buffer, without a CsvRow and
+        // CsvCell per row and cell: see RowReader
+        const reader = new RowReader(this.byteBuffer, this)
+        this.readBom()
 
         // Headers are resolved once per Csv instance: streamObjectsAsync()
         // restarts this generator after every buffer refill, and must not
@@ -995,11 +1237,11 @@ export class Csv<T extends object, I = unknown> extends CsvEntity<
             headers = this.headers ?? []
 
             if (this.readHeaders) {
-                const headerRow = stream.next()
-                if (headerRow.done) {
+                if (this.byteBuffer.peek() === null) {
+                    this.consumed = true
                     return // No data
                 }
-                const foundHeaders = headerRow.value.read()
+                const foundHeaders = reader.readRow()
 
                 if (headers.length === 0) {
                     headers = foundHeaders
@@ -1009,23 +1251,25 @@ export class Csv<T extends object, I = unknown> extends CsvEntity<
             rowIndex = this.readHeaders ? 2 : 1
         }
 
-        while (true) {
-            const currentRow = stream.next()
+        const options: CsvRowObjectOptions<T, I> = {
+            headers,
+            shape: this.shape,
+            includeExtraCells: this.includeExtraCells,
+            strictColumns: this.strictColumns,
+            rowIndex,
+            transform: this.transform,
+        }
 
-            if (currentRow.done) {
+        while (true) {
+            if (this.byteBuffer.peek() === null) {
                 this.resolvedHeaders = headers
                 this.nextRowIndex = rowIndex
+                this.consumed = true
                 return // No more data
             }
 
-            const obj = currentRow.value.readObject({
-                headers: headers,
-                shape: this.shape,
-                includeExtraCells: this.includeExtraCells,
-                strictColumns: this.strictColumns,
-                rowIndex: rowIndex,
-                transform: this.transform,
-            })
+            options.rowIndex = rowIndex
+            const obj = reader.readObject(options)
             rowIndex++
 
             // Only record progress once the row has been read. If it needs
