@@ -61,3 +61,71 @@ describe('header row when the first data row needs more input', () => {
         ])
     })
 })
+
+describe('UTF-8 BOM when the read after it needs more input', () => {
+    const BOM = new Uint8Array([0xef, 0xbb, 0xbf])
+    const encoder = new TextEncoder()
+
+    /** The BOM, then the rest of the text in chunks of the given size */
+    async function* bomThenChunks(text: string, size: number) {
+        yield BOM
+        yield* byteChunks(text, size)
+    }
+
+    function bomBuffer(text: string, size: number): ByteBuffer {
+        const buffer = new ByteBuffer(bomThenChunks(text, size))
+        buffer.maxBufferSize = 1
+        return buffer
+    }
+
+    const text = 'a,b\n1,2\n3,4\n'
+    const expected = [
+        { a: '1', b: '2' },
+        { a: '3', b: '4' },
+    ]
+
+    it('skips the BOM on every retry (parseAsync)', async () => {
+        for (const size of [1, 2, 5, 64]) {
+            expect(await Csv.parseAsync(bomBuffer(text, size))).toEqual(
+                expected,
+            )
+        }
+    })
+
+    it('skips the BOM on every retry (streamObjectsAsync)', async () => {
+        for (const size of [1, 2, 5, 64]) {
+            const rows: object[] = []
+            for await (const row of new Csv(
+                bomBuffer(text, size),
+            ).streamObjectsAsync()) {
+                rows.push(row)
+            }
+            expect(rows).toEqual(expected)
+        }
+    })
+
+    it('skips the BOM on every retry (row iterator)', async () => {
+        for (const size of [1, 2, 5, 64]) {
+            const rows: string[][] = []
+            for await (const row of new Csv(bomBuffer(text, size))) {
+                rows.push(await row.readAsync())
+            }
+            expect(rows).toEqual([
+                ['a', 'b'],
+                ['1', '2'],
+                ['3', '4'],
+            ])
+        }
+    })
+
+    it('still keeps a BOM that is not at the start', async () => {
+        async function* chunks() {
+            yield encoder.encode('a,b\n')
+            yield BOM
+            yield encoder.encode('x,2\n')
+        }
+        const buffer = new ByteBuffer(chunks())
+        buffer.maxBufferSize = 1
+        expect(await Csv.parseAsync(buffer)).toEqual([{ a: '﻿x', b: '2' }])
+    })
+})
