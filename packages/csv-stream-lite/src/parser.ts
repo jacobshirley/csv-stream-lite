@@ -916,11 +916,18 @@ export class Csv<T extends object, I = unknown> extends CsvEntity<
     }
 
     /** Whether the start-of-input BOM check has been done (streamImpl restarts after async refills) */
-    private bomChecked: boolean = false
+    /**
+     * Input offset where this Csv started reading, the only place a BOM is
+     * meaningful. A position rather than a "checked" flag: reads that need
+     * more input rewind the buffer, possibly back over a BOM already skipped,
+     * and the retry must skip it again.
+     */
+    private bomOffset?: number
 
     private readBom(): void {
-        // A BOM is only meaningful at the very start of the input
-        if (this.bomChecked) {
+        this.bomOffset ??= this.byteBuffer.offset
+
+        if (this.byteBuffer.offset !== this.bomOffset) {
             return
         }
 
@@ -935,8 +942,6 @@ export class Csv<T extends object, I = unknown> extends CsvEntity<
             this.byteBuffer.next()
             this.byteBuffer.next()
         }
-
-        this.bomChecked = true
     }
 
     protected parse(): T[] {
