@@ -7,11 +7,14 @@
 set -e 
 
 if [ -n "$1" ]; then
-  # Bump version in root package.json
-  pnpm version --no-git-tag-version $@
+  # Bump version in root package.json. This must be npm, not pnpm: since
+  # pnpm 12, `pnpm version` is pnpm's own command and refuses to run with
+  # uncommitted changes, so the workspace bump below would always fail after
+  # this one had edited package.json (ERR_PNPM_UNCLEAN_WORKING_TREE).
+  npm version --no-git-tag-version $@
 
   # Bump version in all workspaces
-  pnpm -r exec pnpm version --no-git-tag-version $@
+  pnpm -r exec npm version --no-git-tag-version $@
 
   # Get the new version from root package.json
   NEW_VERSION=$(node -p "require('./package.json').version")
